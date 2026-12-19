@@ -1,0 +1,172 @@
+name: Quality
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend-quality:
+    name: Backend quality
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install quality tools
+        run: python -m pip install --upgrade pip ruff mypy pytest pytest-cov
+
+      - name: Check formatting
+        run: ruff format --check .
+
+      - name: Lint Python
+        run: ruff check .
+
+      - name: Run tests
+        run: python -m pytest -q
+
+      - name: Type-check backend when present
+        if: ${{ hashFiles('backend/**/*.py') != '' }}
+        run: mypy backend
+
+  frontend-quality:
+    name: Frontend quality (when present)
+    runs-on: ubuntu-latest
+    if: ${{ hashFiles('frontend/package.json') != '' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Generate lockfile when repository lockfile is unavailable
+        working-directory: frontend
+        run: |
+          if [ ! -f package-lock.json ]; then
+            npm install --package-lock-only --ignore-scripts
+          fi
+
+      - name: Install frontend dependencies reproducibly
+        working-directory: frontend
+        run: npm ci --ignore-scripts
+
+      - name: Run frontend checks
+        working-directory: frontend
+        run: |
+          npm run lint
+          npm exec -- tsc -b --pretty false
+          npm run build
+
+  postgres-integration:
+    name: PostgreSQL/PostGIS integration
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_DB: evfleet
+          POSTGRES_USER: evfleet
+          POSTGRES_PASSWORD: evfleet_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U evfleet -d evfleet"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install backend and test dependencies
+        run: python -m pip install --upgrade pip && python -m pip install ".[dev]"
+
+      - name: Verify PostGIS and migrate from empty database
+        env:
+          DATABASE_URL: postgresql+psycopg://evfleet:evfleet_dev@127.0.0.1:5432/evfleet
+          PYTHONPATH: backend
+        run: |
+          python - <<'PY'
+          import os
+          import psycopg
+
+          with psycopg.connect(os.environ["DATABASE_URL"].replace("postgresql+psycopg://", "postgresql://")) as conn:
+              with conn.cursor() as cur:
+                  cur.execute("SELECT PostGIS_Version()")
+                  print(f"PostGIS version: {cur.fetchone()[0]}")
+          PY
+          alembic -c backend/alembic.ini upgrade head
+
+      - name: Seed twice and verify deterministic counts
+        env:
+          DATABASE_URL: postgresql+psycopg://evfleet:evfleet_dev@127.0.0.1:5432/evfleet
+          PYTHONPATH: backend
+        run: |
+          python -m app.seed
+          python -m app.seed
+          python - <<'PY'
+          from app.db.session import make_session_factory
+          from app.models import (
+              BatterySpec,
+              ChargingConnector,
+              ChargingStation,
+              Delivery,
+              Vehicle,
+          )
+
+          session = make_session_factory()()
+          try:
+              counts = {
+                  "vehicles": session.query(Vehicle).count(),
+                  "deliveries": session.query(Delivery).count(),
+                  "stations": session.query(ChargingStation).count(),
+                  "connectors": session.query(ChargingConnector).count(),
+                  "battery_specs": session.query(BatterySpec).count(),
+              }
+              expected = {"vehicles": 20, "deliveries": 50, "stations": 5, "connectors": 12, "battery_specs": 4}
+              print(counts)
+              assert counts == expected, (counts, expected)
+          finally:
+              session.close()
+          PY
+
+      - name: Verify live API against migrated database
+        env:
+          DATABASE_URL: postgresql+psycopg://evfleet:evfleet_dev@127.0.0.1:5432/evfleet
+          PYTHONPATH: backend
+          CORS_ORIGINS: '["http://localhost:5173"]'
+        run: |
+          python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 >/tmp/evfleet-uvicorn.log 2>&1 &
+          api_pid=$!
+          trap 'kill "$api_pid"' EXIT
+          for attempt in $(seq 1 20); do
+            if curl --fail --silent --show-error http://127.0.0.1:8000/api/v1/health >/tmp/evfleet-health.json; then
+              break
+            fi
+            sleep 1
+          done
+          test -s /tmp/evfleet-health.json
+          cat /tmp/evfleet-health.json
+          curl --fail --silent --show-error \
+            -H 'Origin: http://localhost:5173' \
+            -D /tmp/evfleet-cors.headers \
+            http://127.0.0.1:8000/api/v1/health >/dev/null
+          grep -i '^access-control-allow-origin: http://localhost:5173' /tmp/evfleet-cors.headers
