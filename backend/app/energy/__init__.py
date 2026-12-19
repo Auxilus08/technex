@@ -1,23 +1,67 @@
 """Deterministic, pure-Python EV energy simulation domain."""
 
-from app.energy.model import simulate_drive_cycle
+from app.energy.analysis import (
+    AnalysisParameter,
+    ScenarioParameterBound,
+    ScenarioResult,
+    SensitivityRequest,
+    SensitivityResult,
+    UncertaintyAnalysis,
+    analyze_sensitivity,
+    simulate_bounded_scenarios,
+)
+from app.energy.model import invalid_input_result, simulate_drive_cycle, simulate_drive_cycle_safe
+from app.energy.route import (
+    NormalizedRoute,
+    RouteInput,
+    RouteQualityAssessment,
+    RouteSample,
+    RouteValidationPolicy,
+)
 from app.energy.types import (
     BatteryParameters,
     DriveCyclePoint,
     EnergyModelConfig,
+    EstimateReliability,
+    InputClassification,
     InputProvenance,
+    PowerViolation,
+    ProvenanceEntry,
+    RouteQuality,
     SimulationInputs,
     SimulationResult,
+    SimulationStatus,
     VehiclePhysicalParameters,
 )
 
 __all__ = [
     "BatteryParameters",
     "DriveCyclePoint",
+    "AnalysisParameter",
     "EnergyModelConfig",
     "InputProvenance",
+    "InputClassification",
+    "EstimateReliability",
+    "ProvenanceEntry",
+    "PowerViolation",
     "SimulationInputs",
     "SimulationResult",
+    "SimulationStatus",
+    "RouteQuality",
+    "RouteInput",
+    "RouteSample",
+    "RouteValidationPolicy",
+    "RouteQualityAssessment",
+    "NormalizedRoute",
+    "ScenarioParameterBound",
+    "ScenarioResult",
+    "UncertaintyAnalysis",
+    "SensitivityRequest",
+    "SensitivityResult",
     "VehiclePhysicalParameters",
     "simulate_drive_cycle",
+    "simulate_drive_cycle_safe",
+    "invalid_input_result",
+    "simulate_bounded_scenarios",
+    "analyze_sensitivity",
 ]

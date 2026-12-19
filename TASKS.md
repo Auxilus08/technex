@@ -92,7 +92,16 @@ Agents must not modify another workstream's files or shared contracts without le
 - [x] Implement SOC reserve feasibility, first violation reporting, and energy-deficit reporting.
 - [x] Add deterministic physics invariants and regression tests.
 - [x] Create `MODEL_VALIDATION.md` and `PHASE_3_PLAN.md`.
-- [ ] Add explicit motor propulsion and battery discharge power limits.
+- [x] Add explicit motor propulsion and battery discharge power limits.
+- [x] Make positive energy deficits infeasible independently of reserve policy.
+- [x] Add typed route inputs, validation policy, provenance and quality classes.
+- [x] Add deterministic bounded scenarios and one-factor sensitivity analysis.
+- [x] Add route-quality, uncertainty and depletion regression tests.
+- [x] Remediate provenance completeness, grade contradictions and distance preservation.
+- [x] Add explicit requested/actual/unserved battery-energy accounting.
+- [x] Validate scenario bounds, nominal values and sensitivity auditability.
+- [x] Complete Phase 3.4 energy-engine acceptance with caveats.
+- [x] Verify stable public integration contracts for future charging and fleet optimization.
 - [ ] Validate against FASTSim and measured telemetry where available.
 - [ ] Persist energy results or expose them through an API.
 - [ ] Begin charging, routing, assignment, or dashboard work only after review approval.

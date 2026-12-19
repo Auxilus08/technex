@@ -6,6 +6,7 @@ that is the operational reporting unit.
 """
 
 from dataclasses import dataclass, field
+from enum import StrEnum
 from math import isfinite
 
 
@@ -52,6 +53,8 @@ class VehiclePhysicalParameters:
     auxiliary_power_kw: float = 0.0
     air_density_kg_m3: float = 1.225
     gravity_m_s2: float = 9.80665
+    max_motor_mechanical_power_kw: float | None = None
+    max_battery_discharge_power_kw: float | None = None
 
     def __post_init__(self) -> None:
         _require_positive("curb_mass_kg", self.curb_mass_kg)
@@ -65,6 +68,14 @@ class VehiclePhysicalParameters:
         _require_nonnegative("auxiliary_power_kw", self.auxiliary_power_kw)
         _require_positive("air_density_kg_m3", self.air_density_kg_m3)
         _require_positive("gravity_m_s2", self.gravity_m_s2)
+        if self.max_motor_mechanical_power_kw is not None:
+            _require_nonnegative(
+                "max_motor_mechanical_power_kw", self.max_motor_mechanical_power_kw
+            )
+        if self.max_battery_discharge_power_kw is not None:
+            _require_nonnegative(
+                "max_battery_discharge_power_kw", self.max_battery_discharge_power_kw
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,12 +100,15 @@ class DriveCyclePoint:
     speed_m_s: float
     grade_fraction: float = 0.0
     wind_along_route_m_s: float = 0.0
+    segment_distance_m: float | None = None
 
     def __post_init__(self) -> None:
         _require_nonnegative("timestamp_s", self.timestamp_s)
         _require_nonnegative("speed_m_s", self.speed_m_s)
         _require_finite("grade_fraction", self.grade_fraction)
         _require_finite("wind_along_route_m_s", self.wind_along_route_m_s)
+        if self.segment_distance_m is not None:
+            _require_nonnegative("segment_distance_m", self.segment_distance_m)
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,6 +121,7 @@ class InputProvenance:
     estimated_inputs: tuple[str, ...] = ()
     fallback_assumptions: tuple[str, ...] = ()
     uncertainty_indicators: tuple[str, ...] = ()
+    entries: tuple["ProvenanceEntry", ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,6 +135,87 @@ class EnergyModelConfig:
             raise ValueError("model_version cannot be empty")
 
 
+class InputClassification(StrEnum):
+    """How a value entered the model."""
+
+    MEASURED = "MEASURED"
+    PROVIDER_ESTIMATED = "PROVIDER_ESTIMATED"
+    DERIVED = "DERIVED"
+    CONFIGURED_ASSUMPTION = "CONFIGURED_ASSUMPTION"
+    UNAVAILABLE = "UNAVAILABLE"
+
+
+class RouteQuality(StrEnum):
+    """Primary quality class for a route estimate."""
+
+    COMPLETE_MEASURED_DRIVE_CYCLE = "COMPLETE_MEASURED_DRIVE_CYCLE"
+    COMPLETE_MIXED_DRIVE_CYCLE = "COMPLETE_MIXED_DRIVE_CYCLE"
+    PARTIALLY_ESTIMATED_DRIVE_CYCLE = "PARTIALLY_ESTIMATED_DRIVE_CYCLE"
+    MISSING_ELEVATION = "MISSING_ELEVATION"
+    MISSING_WIND = "MISSING_WIND"
+    INCOMPLETE_ROUTE_GEOMETRY = "INCOMPLETE_ROUTE_GEOMETRY"
+    PROVENANCE_INCOMPLETE = "PROVENANCE_INCOMPLETE"
+    INVALID_OR_INCONSISTENT_SAMPLES = "INVALID_OR_INCONSISTENT_SAMPLES"
+
+
+class EstimateReliability(StrEnum):
+    """Non-statistical reliability interpretation of an estimate."""
+
+    HIGH = "HIGH"
+    MODERATE = "MODERATE"
+    LOW = "LOW"
+    UNAVAILABLE = "UNAVAILABLE"
+
+
+class SimulationStatus(StrEnum):
+    """Primary feasibility outcome for a valid simulation request."""
+
+    ENERGY_FEASIBLE = "ENERGY_FEASIBLE"
+    ENERGY_DEFICIT = "ENERGY_DEFICIT"
+    ENERGY_RESERVE_VIOLATION = "ENERGY_RESERVE_VIOLATION"
+    MOTOR_POWER_VIOLATION = "MOTOR_POWER_VIOLATION"
+    BATTERY_POWER_VIOLATION = "BATTERY_POWER_VIOLATION"
+    INVALID_INPUT = "INVALID_INPUT"
+
+
+@dataclass(frozen=True, slots=True)
+class PowerViolation:
+    """A requested power that exceeds a configured instantaneous limit."""
+
+    interval_index: int
+    start_timestamp_s: float
+    end_timestamp_s: float
+    limit_type: str
+    requested_power_kw: float
+    available_power_kw: float
+    shortfall_kw: float
+
+    def __post_init__(self) -> None:
+        if self.interval_index < 0:
+            raise ValueError("interval_index must be non-negative")
+        if not self.limit_type.strip():
+            raise ValueError("limit_type cannot be empty")
+        _require_nonnegative("requested_power_kw", self.requested_power_kw)
+        _require_nonnegative("available_power_kw", self.available_power_kw)
+        _require_nonnegative("shortfall_kw", self.shortfall_kw)
+
+
+@dataclass(frozen=True, slots=True)
+class ProvenanceEntry:
+    """Machine-readable provenance for one input or derived value."""
+
+    field_name: str
+    classification: InputClassification
+    source: str
+    detail: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.field_name.strip():
+            raise ValueError("field_name cannot be empty")
+        if not self.source.strip():
+            raise ValueError("source cannot be empty")
+
+
 @dataclass(frozen=True, slots=True)
 class SimulationInputs:
     vehicle: VehiclePhysicalParameters
@@ -128,6 +224,9 @@ class SimulationInputs:
     drive_cycle: tuple[DriveCyclePoint, ...]
     provenance: InputProvenance
     config: EnergyModelConfig = field(default_factory=EnergyModelConfig)
+    route_quality: RouteQuality = RouteQuality.PARTIALLY_ESTIMATED_DRIVE_CYCLE
+    quality_issues: tuple[str, ...] = ()
+    estimate_reliability: EstimateReliability = EstimateReliability.MODERATE
 
     def __post_init__(self) -> None:
         _require_nonnegative("payload_mass_kg", self.payload_mass_kg)
@@ -161,6 +260,17 @@ class IntervalResult:
     battery_energy_delta_kwh: float
     energy_deficit_kwh: float
     soc_after: float
+    requested_net_battery_energy_delta_kwh: float = 0.0
+    requested_battery_discharge_energy_kwh: float = 0.0
+    actual_battery_energy_supplied_kwh: float = 0.0
+    unserved_battery_energy_kwh: float = 0.0
+    regenerative_energy_accepted_kwh: float = 0.0
+    requested_motor_power_kw: float = 0.0
+    available_motor_power_kw: float | None = None
+    motor_power_shortfall_kw: float = 0.0
+    requested_battery_discharge_power_kw: float = 0.0
+    available_battery_discharge_power_kw: float | None = None
+    battery_power_shortfall_kw: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,3 +290,18 @@ class SimulationResult:
     feasible: bool
     first_reserve_violation_interval: int | None
     provenance: InputProvenance
+    status: SimulationStatus = SimulationStatus.ENERGY_FEASIBLE
+    violation_statuses: tuple[SimulationStatus, ...] = ()
+    power_violations: tuple[PowerViolation, ...] = ()
+    unserved_motor_power_kwh_equivalent: float = 0.0
+    unserved_battery_power_kwh_equivalent: float = 0.0
+    input_error: str | None = None
+    route_quality: RouteQuality = RouteQuality.PARTIALLY_ESTIMATED_DRIVE_CYCLE
+    quality_issues: tuple[str, ...] = ()
+    estimate_reliability: EstimateReliability = EstimateReliability.MODERATE
+    requested_battery_discharge_energy_kwh: float = 0.0
+    actual_battery_energy_supplied_kwh: float = 0.0
+    unserved_battery_energy_kwh: float = 0.0
+    final_stored_energy_kwh: float = 0.0
+    actual_net_battery_energy_kwh: float = 0.0
+    requested_net_battery_energy_kwh: float = 0.0
