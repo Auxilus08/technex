@@ -2,7 +2,7 @@ from datetime import timedelta
 
 import pytest
 from app.db.base import Base
-from app.models import BatterySpec, ChargingConnector, Delivery, Vehicle
+from app.models import BatterySpec, ChargingConnector, ChargingStation, Delivery, Vehicle
 from app.seed import seed_master_data
 from sqlalchemy import create_engine, event
 from sqlalchemy.exc import IntegrityError
@@ -23,11 +23,13 @@ def session():
 
 
 def test_seed_has_expected_deterministic_counts(session):
+    from app.seed.master_data import seed_id
+
     first = seed_master_data(session)
     assert first["vehicles"] == 20
     assert first["deliveries"] == 50
-    assert first["stations"] == 5
-    assert first["connectors"] == 12
+    assert first["stations"] == 6
+    assert first["connectors"] == 15
     assert session.query(Vehicle).count() == 20
     assert session.query(Delivery).count() == 50
     low_soc = session.query(Vehicle).filter_by(fleet_code="EV-019").one()
@@ -41,6 +43,16 @@ def test_seed_has_expected_deterministic_counts(session):
         .count()
         == 1
     )
+    station_coordinates = {
+        (station.latitude, station.longitude) for station in session.query(ChargingStation).all()
+    }
+    assert len(station_coordinates) == 6
+    latitudes, longitudes = zip(*station_coordinates, strict=True)
+    assert max(latitudes) - min(latitudes) >= 0.07
+    assert max(longitudes) - min(longitudes) >= 0.08
+    outlier = session.query(ChargingStation).filter_by(id=seed_id("station", 6)).one()
+    assert outlier.latitude == max(latitudes)
+    assert outlier.longitude == max(longitudes)
 
 
 def test_seed_is_idempotent(session):
@@ -48,6 +60,23 @@ def test_seed_is_idempotent(session):
     second = seed_master_data(session)
     assert all(value == 0 for value in second.values())
     assert session.query(Vehicle).count() == 20
+
+
+def test_seed_upgrades_existing_five_station_fixture(session):
+    from app.seed.master_data import seed_id
+
+    seed_master_data(session)
+    station_id = seed_id("station", 6)
+    session.query(ChargingConnector).filter_by(station_id=station_id).delete()
+    session.query(ChargingStation).filter_by(id=station_id).delete()
+    session.commit()
+
+    added = seed_master_data(session)
+    assert added["stations"] == 1
+    assert added["connectors"] == 3
+    assert session.query(ChargingStation).count() == 6
+    assert session.query(ChargingConnector).count() == 15
+    assert all(value == 0 for value in seed_master_data(session).values())
 
 
 def test_constraints_reject_invalid_battery(session):

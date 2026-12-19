@@ -18,7 +18,9 @@ class Settings(BaseSettings):
     environment: str = Field(default="development")
     debug: bool = Field(default=False)
     api_prefix: str = Field(default="/api")
-    cors_origins: tuple[str, ...] = Field(default=("http://localhost:5173",))
+    cors_origins: tuple[str, ...] = Field(
+        default=("http://localhost:5173", "http://127.0.0.1:5173")
+    )
 
     model_config = SettingsConfigDict(
         env_file=".env",

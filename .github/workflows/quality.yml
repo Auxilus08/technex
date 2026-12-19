@@ -3,7 +3,7 @@ name: Quality
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, master]
 
 permissions:
   contents: read
@@ -22,8 +22,11 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      - name: Install quality tools
-        run: python -m pip install --upgrade pip ruff mypy pytest pytest-cov
+      - name: Install backend, solver and quality tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ".[dev]"
+          python -c "from ortools.sat.python import cp_model; cp_model.CpSolver()"
 
       - name: Check formatting
         run: ruff format --check .

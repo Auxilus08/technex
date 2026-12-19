@@ -9,6 +9,7 @@ from .master_data import (
     VehicleAvailability,
     VehicleState,
 )
+from .planning import PlanningRun
 
 __all__ = [
     "BatterySpec",
@@ -18,4 +19,5 @@ __all__ = [
     "Vehicle",
     "VehicleAvailability",
     "VehicleState",
+    "PlanningRun",
 ]

@@ -1,6 +1,8 @@
 # Sustainable EV Fleet Foundation
 
-Phase 2 establishes the runnable project foundation only. Vehicle assignment, route optimization, SOC optimization, charging optimization, and generated metrics are intentionally not implemented yet.
+The backend includes the Phase 3 energy engine, charging simulation, capacity validation,
+simulator-backed charging candidates, CP-SAT selection, and a persisted one-day planning API.
+The local demo provides both a baseline assignment and a separate charging-required scenario.
 
 ## Stack
 
@@ -11,16 +13,25 @@ Phase 2 establishes the runnable project foundation only. Vehicle assignment, ro
 
 ## Prototype defaults
 
-One operating day, 20 vehicles, 50 deliveries, 5 charging stations, 15-minute slots, configurable 20% reserve, no delivery splitting, required depot return, connector-level charging, deterministic fixtures, and dispatcher/fleet-manager/viewer roles.
+One operating day, 20 vehicles, 50 deliveries, 6 unevenly distributed charging stations, 15 connectors, 15-minute slots, configurable 20% reserve, no delivery splitting, required depot return, connector-level charging, deterministic fixtures, and dispatcher/fleet-manager/viewer roles.
+
+## Backend installation
+
+Use CPython 3.12–3.14. Production installation with `python -m pip install .`
+includes OR-Tools 9.15.6755, pinned in `pyproject.toml` for solver reproducibility.
+Docker uses this same manifest on Python 3.12 slim. Use a platform with a
+compatible [OR-Tools wheel](https://pypi.org/project/ortools/9.15.6755/#files).
+There is no separate optimization extra or Python lockfile. Other dependencies
+use version ranges, so installations can differ.
 
 ## Local backend setup
 
 ```bash
 python -m pip install -e '.[dev]'
-cp .env.example .env
-PYTHONPATH=backend alembic -c backend/alembic.ini upgrade head
-PYTHONPATH=backend python -m app.seed
-PYTHONPATH=backend uvicorn app.main:app --reload --port 8000
+python -c "from ortools.sat.python import cp_model; cp_model.CpSolver()"
+DATABASE_URL=sqlite:////tmp/evolve-mvp.db alembic -c backend/alembic.ini upgrade head
+DATABASE_URL=sqlite:////tmp/evolve-mvp.db PYTHONPATH=backend python -m app.seed
+DATABASE_URL=sqlite:////tmp/evolve-mvp.db PYTHONPATH=backend uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 Health endpoint: `http://localhost:8000/api/v1/health`.
@@ -33,7 +44,10 @@ npm install
 npm run dev
 ```
 
-The frontend intentionally shows foundation states and does not display fabricated optimization results.
+The frontend loads the operational fixture, submits either planning scenario, and renders the returned
+assignments, SOC traces, charging sessions, capacity validation, objective stages, and diagnostics. Its
+interactive map loads visible OpenStreetMap tiles on demand and overlays selected fixture routes and station
+locations; the tile basemap requires internet access and route lines are not road-matched.
 
 ## Docker Compose
 
@@ -54,6 +68,44 @@ cd frontend && npm run lint && npm run build
 ```
 
 Record failures rather than treating unavailable local tools or services as passing checks.
+
+## Phase 4.5 planning and charging behavior
+
+`DEMO_OPERATIONAL` is an explicitly sequential, two-stage profile, not a joint
+assignment-and-charging optimization. The assignment CP-SAT model enforces
+delivery coverage, individual delivery payload, service windows, battery reserve,
+and depot-return travel time between delivery sorties. It minimizes integer-Wh
+physics-simulated synthetic depot-round-trip energy proxies for each
+vehicle/delivery candidate at 100% starting SOC, then a bounded stable
+vehicle-rank term. This objective is a candidate proxy; it does not optimize
+the final chained route energy. An ordered-route stage enumerates the at-most
+four assigned deliveries per vehicle, schedules feasible depot → delivery →
+depot sorties, and replays every leg through the energy simulator. The fixture
+routing provider uses a deterministic geodesic distance multiplier, not live
+road geometry or traffic data.
+
+When a charging obligation is present, the charging candidate generator
+simulates bounded session alternatives. A separate CP-SAT selector minimizes
+positive-duration sessions and applies connector, availability, mandatory
+obligation, and station-power constraints. The selected pre-shift session is
+replayed in the charging simulator, independently checked by the station-capacity
+validator, and represented as a charging stop at the depot before route
+departures. Route legs are then re-simulated from post-charge SOC, and a separate
+validation pass checks stop ordering, time windows, delivery coverage, payload,
+session linkage, leg energy, and reserve. The two solver stages do not optimize
+a global route-energy/charging-count trade-off.
+
+The `BASELINE` scenario remains a zero-session regression. The
+`CHARGING_REQUIRED` fixture sets EV-001 to 21% SOC, requires two named
+deliveries on it, and charges it to 40% at the synthetic Depot Fast Hub before
+service. Its CCS compatibility, DC curve, 0.94 charging efficiency, and 160 kW
+station limit are fixture assumptions. Efficiency is used only by the charging
+simulator; it is not approved G evidence. G (comparable grid energy) and W
+(charging-start delay) remain disabled. Route battery energy is not used as a
+substitute for grid energy. Route sorties return to the depot after each
+delivery, so the MVP does not model multi-delivery onboard payload accumulation
+or off-depot charging detours. Plans remain proposals and have no approval
+workflow.
 
 ## Phase 2.1 verification record
 

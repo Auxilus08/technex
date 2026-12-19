@@ -199,6 +199,12 @@ class ChargingStation(Base):
     name: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
     latitude: Mapped[Decimal] = mapped_column(Numeric(9, 6), nullable=False)
     longitude: Mapped[Decimal] = mapped_column(Numeric(9, 6), nullable=False)
+    shared_power_limit_kw: Mapped[Decimal] = mapped_column(
+        Numeric(10, 3), nullable=False, default=150
+    )
+    shared_power_basis: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="GRID_INPUT"
+    )
     operating_start: Mapped[time | None] = mapped_column(Time)
     operating_end: Mapped[time | None] = mapped_column(Time)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")

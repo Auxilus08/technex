@@ -3,7 +3,8 @@ FROM python:3.12-slim
 WORKDIR /app
 COPY pyproject.toml /app/pyproject.toml
 COPY backend /app/backend
-RUN pip install --no-cache-dir .
+RUN python -m pip install --no-cache-dir . \
+    && python -c "from ortools.sat.python import cp_model; cp_model.CpSolver()"
 
 ENV PYTHONPATH=/app/backend
 EXPOSE 8000

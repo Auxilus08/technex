@@ -24,6 +24,28 @@ from app.models import (
 SEED_NAMESPACE = NAMESPACE_URL
 DAY_START = datetime(2026, 1, 15, 6, 0, tzinfo=UTC)
 DEPOT = (Decimal("21.1458"), Decimal("79.0882"))
+STATION_SPECS = [
+    (1, "Depot Fast Hub", "21.1458", "79.0882", 160, [("CCS", 150), ("CCS", 150), ("Type2", 22)]),
+    (2, "North Logistics Hub", "21.1780", "79.0850", 120, [("CCS", 100), ("CHAdeMO", 60)]),
+    (
+        3,
+        "East Logistics Hub",
+        "21.1450",
+        "79.1300",
+        130,
+        [("CCS", 120), ("Type2", 22), ("Type2", 22)],
+    ),
+    (4, "South Logistics Hub", "21.1050", "79.0900", 120, [("CHAdeMO", 60), ("CCS", 100)]),
+    (5, "West Logistics Hub", "21.1450", "79.0450", 80, [("Type2", 11), ("CCS", 80)]),
+    (
+        6,
+        "Far Northeast Rapid Charge",
+        "21.1970",
+        "79.1580",
+        110,
+        [("CCS", 100), ("CCS", 80), ("Type2", 22)],
+    ),
+]
 
 
 def seed_id(kind: str, number: int | str) -> str:
@@ -31,20 +53,22 @@ def seed_id(kind: str, number: int | str) -> str:
 
 
 def seed_master_data(session: Session) -> dict[str, int]:
-    """Insert the 20/50/5 deterministic master-data fixture.
+    """Insert the 20/50/6 deterministic master-data fixture.
 
     The function is idempotent for a fresh database and refuses to duplicate
     the fixture if ``EV-001`` already exists. It returns inserted row counts.
     """
     if session.query(Vehicle).filter_by(fleet_code="EV-001").first() is not None:
+        station_count, connector_count = _ensure_charging_sites(session)
+        session.commit()
         return {
             "battery_specs": 0,
             "vehicles": 0,
             "vehicle_states": 0,
             "availability": 0,
             "deliveries": 0,
-            "stations": 0,
-            "connectors": 0,
+            "stations": station_count,
+            "connectors": connector_count,
         }
 
     specs = [
@@ -156,27 +180,17 @@ def seed_master_data(session: Session) -> dict[str, int]:
         )
     session.add_all(deliveries)
 
-    station_specs = [
-        (1, "Depot Fast Hub", "21.1458", "79.0882", [("CCS", 150), ("CCS", 150), ("Type2", 22)]),
-        (2, "North Logistics Hub", "21.1780", "79.0850", [("CCS", 100), ("CHAdeMO", 60)]),
-        (
-            3,
-            "East Logistics Hub",
-            "21.1450",
-            "79.1300",
-            [("CCS", 120), ("Type2", 22), ("Type2", 22)],
-        ),
-        (4, "South Logistics Hub", "21.1050", "79.0900", [("CHAdeMO", 60), ("CCS", 100)]),
-        (5, "West Logistics Hub", "21.1450", "79.0450", [("Type2", 11), ("CCS", 80)]),
-    ]
+    station_specs = STATION_SPECS
     stations: list[ChargingStation] = []
     connectors: list[ChargingConnector] = []
-    for number, name, latitude, longitude, connector_specs in station_specs:
+    for number, name, latitude, longitude, station_power_limit_kw, connector_specs in station_specs:
         station = ChargingStation(
             id=seed_id("station", number),
             name=name,
             latitude=latitude,
             longitude=longitude,
+            shared_power_limit_kw=station_power_limit_kw,
+            shared_power_basis="GRID_INPUT",
             operating_start=time(5, 30),
             operating_end=time(23, 30),
             status="active",
@@ -205,3 +219,64 @@ def seed_master_data(session: Session) -> dict[str, int]:
         "stations": len(stations),
         "connectors": len(connectors),
     }
+
+
+def _ensure_charging_sites(session: Session) -> tuple[int, int]:
+    """Add deterministic station sites and connectors, including to older seed DBs."""
+    for obsolete_number in (7, 8, 9):
+        obsolete_id = seed_id("station", obsolete_number)
+        obsolete = session.get(ChargingStation, obsolete_id)
+        if obsolete is not None and obsolete.source == "synthetic":
+            session.query(ChargingConnector).filter_by(station_id=obsolete_id).delete()
+            session.delete(obsolete)
+    session.flush()
+    existing_connector_codes = {
+        (station_id, code)
+        for station_id, code in session.query(
+            ChargingConnector.station_id, ChargingConnector.connector_code
+        )
+    }
+    stations_added = 0
+    connectors_added = 0
+    for number, name, latitude, longitude, power_limit, connector_specs in STATION_SPECS:
+        station_id = seed_id("station", number)
+        station = session.get(ChargingStation, station_id)
+        if station is None:
+            station = ChargingStation(
+                id=station_id,
+                name=name,
+                latitude=latitude,
+                longitude=longitude,
+                shared_power_limit_kw=power_limit,
+                shared_power_basis="GRID_INPUT",
+                operating_start=time(5, 30),
+                operating_end=time(23, 30),
+                status="active",
+                source="synthetic",
+            )
+            session.add(station)
+            stations_added += 1
+        elif station.source == "synthetic":
+            station.name = name
+            station.latitude = Decimal(latitude)
+            station.longitude = Decimal(longitude)
+            station.shared_power_limit_kw = Decimal(power_limit)
+        for connector_number, (connector_type, connector_power) in enumerate(connector_specs, 1):
+            connector_code = f"S{number}-C{connector_number}"
+            if (station_id, connector_code) in existing_connector_codes:
+                continue
+            session.add(
+                ChargingConnector(
+                    id=seed_id("connector", f"{number}-{connector_number}"),
+                    station_id=station_id,
+                    connector_code=connector_code,
+                    connector_type=connector_type,
+                    power_kw=connector_power,
+                    status=(
+                        "unavailable" if number == 5 and connector_number == 1 else "available"
+                    ),
+                )
+            )
+            connectors_added += 1
+    session.flush()
+    return stations_added, connectors_added

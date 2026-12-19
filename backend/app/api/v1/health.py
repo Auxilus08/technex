@@ -4,8 +4,12 @@ from typing import Literal
 
 from fastapi import APIRouter
 from pydantic import BaseModel
+from sqlalchemy import text
+
+from app.db.session import make_session_factory
 
 router = APIRouter(tags=["health"])
+SessionFactory = make_session_factory()
 
 
 class HealthResponse(BaseModel):
@@ -24,3 +28,11 @@ async def health_check() -> HealthResponse:
     """
 
     return HealthResponse(status="ok", service="fleet-api")
+
+
+@router.get("/health/ready", summary="Check API and database readiness")
+def readiness_check() -> dict[str, str]:
+    """Check process and configured database connectivity."""
+    with SessionFactory() as session:
+        session.execute(text("SELECT 1"))
+    return {"status": "ready", "database": "ok"}

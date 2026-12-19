@@ -21,7 +21,7 @@ services:
       dockerfile: backend/Dockerfile
     environment:
       DATABASE_URL: postgresql+psycopg://evfleet:evfleet_dev@db:5432/evfleet
-      CORS_ORIGINS: '["http://localhost:5173"]'
+      CORS_ORIGINS: '["http://localhost:5173", "http://127.0.0.1:5173"]'
     depends_on:
       db:
         condition: service_healthy

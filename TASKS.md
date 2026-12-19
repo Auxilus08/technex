@@ -104,7 +104,38 @@ Agents must not modify another workstream's files or shared contracts without le
 - [x] Verify stable public integration contracts for future charging and fleet optimization.
 - [ ] Validate against FASTSim and measured telemetry where available.
 - [ ] Persist energy results or expose them through an API.
-- [ ] Begin charging, routing, assignment, or dashboard work only after review approval.
+- [ ] Begin routing, assignment, or dashboard work only after review approval.
+
+## Phase 4 — charging simulation and scheduling
+
+- [x] Complete Phase 4.1 charging domain and scheduling design contracts.
+- [x] Define AC/DC charging boundaries, losses, curves and effective-power limits.
+- [x] Define deterministic charging simulation versus future CP-SAT responsibilities.
+- [x] Define charging validation invariants, edge cases and test traceability.
+- [x] Implement the isolated deterministic charging session simulator.
+- [x] Add charging-session accounting, curve and typed-status tests.
+- [x] Implement deterministic connector availability and shared station-capacity validation.
+- [x] Add connector overlap, availability-block and variable-power capacity tests.
+- [x] Validate connector rated power/basis, duplicate vehicle IDs, incompatibility status, and capacity-validator version.
+- [x] Complete Phase 4.4.1 charging scheduling mathematical formulation.
+- [x] Independently review and accept the Phase 4.4.1 formulation with documented caveats.
+- [x] Implement Phase 4.4.2.1 candidate pattern contracts and deterministic simulator-backed generation.
+- [x] Implement Phase 4.4.2.2 CP-SAT pattern selection and hard constraints.
+- [x] Implement Phase 4.4.2.2-C peak envelopes, hard coverage, fixed snapshot checks, safe scaling, stable identity and required solver installation.
+- [x] Phase 4.4.2.3.1 mathematical objective hierarchy, four independent reviews and [decision record](CHARGING_OBJECTIVE_REVIEW.md).
+- [x] Phase 4.4.2.3.2 implementation readiness and contract verification, four independent specialist reviews, and [readiness report](CHARGING_IMPLEMENTATION_READINESS.md).
+- [x] Phase 4.4.2.3.3 versioned optimization request/result/proof contracts and evidence policy, with independent specialist reviews in five areas; see [contract design](CHARGING_OPTIMIZATION_CONTRACT.md).
+- [x] Phase 4.4.2.3.4 audit MVP G/W/N evidence flow and canonical identity; see [objective evidence audit](CHARGING_MVP_EVIDENCE_AUDIT.md).
+- [x] Phase 4.4.2.3.5 define grid-energy boundary/conversion evidence contract and backward-compatibility policy; see [grid energy evidence contract](CHARGING_GRID_ENERGY_EVIDENCE.md).
+- [x] Phase 4.4.2.3.6 audit evidence origin/fingerprint coverage and complete four independent read-only reviews; see [evidence origin audit](CHARGING_EVIDENCE_ORIGIN_AUDIT.md).
+- [x] Phase 4.4.2.3.7 define authority, approval, lifecycle, candidate evidence identity migration and G eligibility governance; see [energy evidence governance](CHARGING_ENERGY_EVIDENCE_GOVERNANCE.md).
+- [x] Phase 4.4.2.3.8 implement isolated evidence registry contracts, verified registry/approval preflight, conversion approval records, candidate-bound v1 fingerprints and fail-closed G evidence assessment; see [evidence implementation report](CHARGING_EVIDENCE_IMPLEMENTATION.md). No G coefficient reconstruction or optimizer integration.
+- [ ] Name and authorize evidence-governance roles; approve the modeled boundary/source registry and any conversion evidence standard; separately implement and validate evidence capture; approve opening-relative delay operationally.
+- [ ] Provide a trusted registry/signature and current-revision service with durable lifecycle audit/revocation; validate planning-scope/library completeness; perform exact G reconstruction and solver-bound checks; bind preflight's library fingerprint to the optimizer's exact inputs.
+- [ ] Implement and verify sequential optimization, bounded arithmetic, stopping semantics and canonical tie resolution.
+- [ ] Enable optional scoring only with complete checkpoint evidence. Keep unsupported stages disabled.
+- [ ] Later schedule extraction, exact Phase 4.2 re-simulation, Phase 4.3 capacity and Phase 3 route validation before publication.
+- [ ] Add charging persistence/API adapters after domain acceptance.
 
 - [ ] Implement disjoint frontend/backend/database/AI modules.
 - [ ] Integrate and validate contracts.

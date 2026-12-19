@@ -2,7 +2,55 @@
 
 ## Status
 
-Phase 1.6 technical specification; no implementation has started.
+Phase 1.6 describes a future joint fleet optimizer. Charging-only feasibility
+selection is implemented through Phase 4.4.2.2-C. Phase 4.4.2.3.1 specifies
+the objective hierarchy. Optimization and publication checks remain pending.
+
+## Relationship to Phase 4.4.1
+
+This document is a broader, future fleet-assignment architecture. Its joint
+assignment sketch, illustrative distance-based energy equation, weighted
+objective example, and 5-or-15-minute charging sketch are not the authoritative
+charging scheduler contract. For the charging-only MVP with fixed upstream
+assignments, use CHARGING_SCHEDULING_FORMULATION.md: simulator-backed
+per-vehicle patterns, 15-minute versioned slots, sequential lexicographic
+optimization, and mandatory Phase 3/4.2/4.3 validation gates. A future joint
+optimizer may reconcile this document through a separate formulation review.
+
+## Charging selection design for Phase 4.4.2.3.1
+
+[Section 9 of the charging formulation](CHARGING_SCHEDULING_FORMULATION.md#9-lexicographic-objective-hierarchy)
+is authoritative. The design stays inside the charging domain. No persistence,
+API, worker or route decisions are introduced.
+
+1. **Freeze the inputs.** A versioned optimization request would reuse the
+   v2 feasibility request and add a complete owned scope, per-vehicle state,
+   generation outcomes, policy, fingerprints and required scoring evidence.
+   Check generation diagnostics and validate every candidate against that
+   scope. A missing optional record cannot become zero demand.
+2. **Build one hard model.** Preserve v2 mandatory completion and all resource
+   checks. Derive checked integer coefficients from immutable pattern facts.
+   Get a feasibility witness before comparing alternatives.
+3. **Prove the priorities in order.** For the first mandatory-only profile,
+   minimize comparable grid Wh, opening-relative delay seconds and positive
+   session count. Optional scope requires the complete scoring extension.
+   Prepend all complete-service counts by class, then all conservative
+   shortfalls by class. Soft delivery lateness and tariff cost have reserved
+   positions before grid energy. Wear follows session count only after a
+   validated model exists. No stage can relax an earlier result.
+4. **Resolve ties.** Minimize the pattern-selection bits individually in
+   ascending ID order. Lock each proved value. Use one shared budget and
+   preserve the last validated witness on an inconclusive search.
+5. **Return an auditable selection.** A separate typed result would record
+   the exact score vector, component proofs, coverage, tie-break progress,
+   solver outcome, elapsed budget and library scope. Overall OPTIMAL requires
+   every enabled stage and canonical bit to be proved. FEASIBLE carries no
+   such guarantee. Neither outcome establishes publication readiness.
+
+The [design review](CHARGING_OBJECTIVE_REVIEW.md) records numerical examples,
+contract gaps and review decisions. The remaining sections concern a future
+joint fleet model. Their assignment variables, repairs and illustrative
+weighted score are outside charging selection.
 
 ## Recommended computational design
 
@@ -90,7 +138,10 @@ Filter stations by reachability, operating hours, connector compatibility, power
 
 ## Stage F — Charging schedule
 
-Use 5- or 15-minute slots initially. Decision variables select station, connector, start slot, duration, and charge energy. Enforce connector no-overlap, station power/capacity, operating hours, vehicle availability, SOC reserve, and delivery timing. CP-SAT optional intervals/cumulative resources are appropriate.
+For this broader future joint model, a later approved formulation may use
+time-indexed variables. This is not the Phase 4.4.1 charging-only contract:
+that contract fixes 15-minute slots and selects simulator-backed patterns
+instead of free start, duration, and energy variables.
 
 The discrete model can have `O(V×S×C×T)` binary variables, so cap fleet size, candidate stations, horizon, time resolution, and solver runtime.
 
@@ -104,7 +155,7 @@ The discrete model can have `O(V×S×C×T)` binary variables, so cap fleet size,
 
 Never silently relax a hard constraint. A separate diagnostic-relaxation mode may use high-penalty slack variables, but it must never be published as feasible.
 
-## Objective
+## Historical weighted objective for joint assignment
 
 Let `L` be lateness, `E` energy, `D` distance, `W` charging wait, `N` charging sessions, `B_w` a labeled battery-wear proxy, and `U` unassigned deliveries:
 
@@ -113,7 +164,9 @@ minimize Z = wL·L_norm + wE·E_norm + wD·D_norm
            + wW·W_norm + wN·N_norm + wB·Bw_norm + wU·U_norm
 ```
 
-Normalize each component by a scenario reference or safe epsilon. Recommended lexicographic priority is: zero hard violations, minimize unassigned deliveries, minimize lateness, then energy/distance, charging wait/sessions, and wear proxy. Store raw values, normalized values, weights, solver status, and model version with every run.
+This historical score illustrates a trade-off. Normalization alone gives
+no strict priority guarantee. Hard violations disqualify a schedule before
+scoring. The charging selector uses the sequential formulation above.
 
 ## Numerical example
 
